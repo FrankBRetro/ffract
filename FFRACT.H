@@ -1,0 +1,83 @@
+/* FFract, fractals for the Atari, with whole numbers or a 68882. Copyright (c) 2026 Francis C Bullen. SPDX-License-Identifier: MIT (see LICENSE) */
+#ifndef FFRACT_H
+#define FFRACT_H
+#include "FORMS.H"
+#include <formlow.h>
+#include <drag.h>
+#include <draw.h>
+#include <easy.h>
+#include <folder.h>
+#include <math.h>
+#include <share.h>
+#include <theme.h>
+#include <toolbar.h>
+#include <tos.h>
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ---- FRACT.C: the numbers. It draws nothing ---- */
+typedef struct POINT                            /* what ITER.S wants to know. The offsets are written there too */
+{
+    long zr, zi, cr, ci;                        /* 4 or 28 bits behind the point... */
+    double fzr, fzi, fcr, fci;                  /* ...or for the 68882 */
+    long most;
+} POINT;
+enum { MANDELBROT, JULIA, SHIP, TRICORN, KINDS };
+enum { E_BEST, E_16, E_32, E_FPU };
+typedef struct VIEW
+{
+    short kind;
+    double x, y, w;                             /* the middle, and how wide it is */
+    double jx, jy;                              /* the number that a Julia set belongs to */
+    long most;                                  /* steps; 0: as many as it seems to need */
+} VIEW;
+typedef struct WORK                             /* a picture, and how far it is */
+{
+    unsigned short *dot;                        /* steps for each; NOT_YET */
+    short w, h;
+    long most, done, all, ticks;                /* ticks: 200 for each second that was worked */
+    short engine, fast, deep;                   /* which one; fast: a 68020 or up; deep: the numbers are too small for it */
+    VIEW v;
+    double *xs, *ys;
+    long *lx, *ly;
+    struct { short x0, y0, x1, y1, all; long at; } todo[64];
+    short ntodo, coarse, tile_x, tile_y;
+    long at;
+    short px0, py0, px1, py1;                   /* what has changed since somebody looked; px1 < px0: nothing */
+} WORK;
+enum { NOT_YET = 0xffff };
+extern VIEW view;
+extern short engine, quick;                     /* what the user wants; quick: a box whose edge is all the same is filled */
+extern const char *const kind_names[KINDS], *const engine_names[4];
+int  has_fpu(void);
+int  work_begin(WORK *k, const VIEW *v, int w, int h, double tall);           /* tall: how much higher than wide a dot is. 0: no memory */
+int  work_on(WORK *k, long ticks);              /* for so long. 0: it is finished */
+void work_end(WORK *k);
+void view_all(VIEW *v, int kind);
+long steps_for(const VIEW *v);
+long ticks_now(void);
+
+/* ---- SHOW.C: the colours, and the picture on the screen and in files ---- */
+enum { PALETTES = 5 };
+extern short palette, spread, own_pens;
+void colours_make(void);                        /* after another choice, or steps */
+void colours_set(int on);                       /* our own ones, or the ones that were there before */
+void show(WORK *k, int x, int y, int w, int h); /* in a Draw routine */
+int  picture_write(const WORK *k, const char *path);
+
+/* ---- MAIN.C ---- */
+extern WORK work;
+void again(void);                               /* from the beginning, after the view has changed */
+void whole(int kind);                           /* shows all of this kind */
+void remember(void);                            /* for Back, before it changes */
+void zoom(double x, double y, double factor);
+int  place_load(const char *path);
+int  place_save(const char *path);
+void settings_save(void);
+void when_done(void *held);                     /* a script waits */
+void checks(void);
+
+void port_open(void);
+#endif

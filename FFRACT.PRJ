@@ -1,0 +1,35 @@
+; FFract is a SpIDE project
+project "FFract"
+version "1.0"
+type mixed
+forms 1
+kind form
+multitask 1
+init start
+file "MAIN.FRM"
+file "OPTIONS.FRM"
+file "ABOUT.FRM"
+file "MAIN.C"
+file "FRACT.C"
+file "SHOW.C"
+file "PORT.C"
+file "ITER.S"
+menu "File"
+ item "Open...\t^O" click=m_open
+ item "Save place...\t^S" click=m_save
+ item "Picture...\t^P" click=m_picture
+ item "Copy\t^C" click=m_copy
+ item "Quit\t^Q" click=m_quit
+menu "Kind"
+ item "Mandelbrot" checked click=m_mandelbrot
+ item "Julia" click=m_julia
+ item "Julia of a point" click=m_point
+ item "Burning ship" click=m_ship
+ item "Tricorn" click=m_tricorn
+menu "Show"
+ item "All of it\t^A" click=m_all
+ item "Closer\t^N" click=m_closer
+ item "Farther\t^F" click=m_farther
+ item "Back\t^Z" click=m_back
+ item "Options...\t^E" click=m_options
+ item "Theme..." click=theme_choose
