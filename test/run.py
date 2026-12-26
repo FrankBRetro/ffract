@@ -36,6 +36,8 @@ class App(unittest.TestCase):
         for p in glob.glob(os.path.join(self.d, '*.ppm')):
             if os.environ.get('SHOTS'):
                 shutil.copy(p, os.path.join(os.environ['SHOTS'], self._testMethodName + '-' + os.path.basename(p)))
+            with open(p, 'rb') as f:
+                self.shot = f.read()
             os.remove(p)
         self.assertEqual(r.returncode, 0, out)
         self.assertNotIn('left open', out)
@@ -93,7 +95,7 @@ class Tests(App):
         for j in range(0, h, 5):
             for i in range(0, w, 5):
                 k = steps(x0 + (i - w // 2) * s, y0 - (j - h // 2) * s, most, **more)
-                bad += dots[j][i] != (1 if k == most else 2 + k * 6 % 232)
+                bad += dots[j][i] != (1 if k == most else 2 + k * 6 % 228)
                 n += 1
         self.assertLess(bad / n, off, name)
 
@@ -127,6 +129,12 @@ class Tests(App):
         c = re.findall(r'COLOUR (\d+) = (\d+ \d+ \d+)', out)
         self.assertEqual({int(a) for a, b in c}, set(range(2, 8)) | set(range(10, 16)))
         self.assertEqual(dict(c)['2'], '1000 0 0')
+
+    def test_true_colour(self):                 # 16 and 32 bits for a dot, though the VDI has 256 pens: the picture has the screen's planes, and is there
+        for depth in 16, 32:
+            with self.subTest(depth=depth):
+                self.run_('idle 300\nshot a.ppm\nkey ^Q\n', limit=90000, EMU_DEPTH=depth, EMU_COLOURS=256)
+                self.assertGreater(len({self.shot[i:i + 3] for i in range(15 + 640 * 3 * 100, 15 + 640 * 3 * 300, 3)}), 12)
 
     def test_stop(self):
         self.rexx('ENGINE 32', 'STEPS 20000', 'STOP', '>expect stopped', 'STEPS 0', 'WAIT', ('STATE', '=100'))

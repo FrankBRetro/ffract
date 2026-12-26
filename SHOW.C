@@ -3,12 +3,13 @@
 #include "FFRACT.H"
 
 short palette, spread = 6, own_pens = 1;
-enum { SHADES = 232, FIRST = 16, ROWS = 32 };   /* the pens 16 to 247: the themes have those behind them */
+enum { SHADES = 228, FIRST = 16, ROWS = 32 };   /* the pens 16 to 243: the themes, looks and see-through windows have those behind them */
 static unsigned char *look;                     /* what stands in the screen's memory for a number of steps */
 static unsigned char *pen;                      /* and the pen */
 static long nlook;
 static short old[256][3];
-static int set, planes;
+static int set, planes;                         /* 1 to 8: planes; 16, 32: a word or a long for each dot; 0: something else, or no memory for more */
+static unsigned long *dots;                     /* 16 and 32: what stands for a number of steps */
 
 /* from colour to colour, 0 to 1000 */
 static const short ramps[PALETTES][9][3] =
@@ -50,11 +51,15 @@ void colours_make(void)
     static const unsigned char hard16[16] = { 0, 15, 1, 2, 4, 6, 3, 5, 7, 8, 9, 10, 12, 14, 11, 13 }, hard4[4] = { 0, 3, 1, 2 };
     long most = steps_for(&view), i;
     int n = pens(), k;
-    planes = app_colours == 2 ? 1 : app_colours == 4 ? 2 : app_colours == 16 ? 4 : app_colours == 256 ? 8 : 0;       /* 0: true colour. There is no palette in its memory */
+    short out[57];
+    vq_extnd(app_vdi, 1, out);                  /* not from the number of pens: a screen with 32 bits has 256 of them too */
+    planes = out[4] == 1 || out[4] == 2 || out[4] == 4 || out[4] == 8 || out[4] == 16 || out[4] == 32 ? out[4] : 0;
     if (most + 1 > nlook)
     {
         free(look);
         free(pen);
+        free(dots);
+        dots = planes > 8 ? malloc((most + 1) * sizeof *dots) : NULL;
         look = malloc(most + 1);
         pen = malloc(most + 1);
         nlook = look && pen ? most + 1 : 0;
@@ -62,7 +67,9 @@ void colours_make(void)
         {
             free(look);
             free(pen);
+            free(dots);
             look = pen = NULL;
+            dots = NULL;
             return;
         }
     }
@@ -71,6 +78,21 @@ void colours_make(void)
         k = app_colours == 2 ? !(i & 1) : app_colours == 4 ? (i % 3 ? (int)(i % 3) + 1 : 0) : pen_at((int)(i * (app_colours >= 256 ? spread : 1) % n));
         k = i == most ? BLACK : k;
         pen[i] = k;
+        if (dots)
+        {
+            short c[3];
+            c[0] = c[1] = c[2] = 0;
+            if (i < most)
+            {
+                shade((int)(i * spread % n), n, c);
+            }
+            for (k = 0; k < 3; k++)
+            {
+                c[k] = (short)(c[k] * 255L / 1000);
+            }
+            dots[i] = planes == 16 ? (unsigned long)((c[0] & 0xf8) << 8 | (c[1] & 0xf8) << 3 | c[2] >> 3) : (unsigned long)c[0] << 16 | c[1] << 8 | c[2];
+            k = pen[i];
+        }
         look[i] = planes == 4 ? hard16[k & 15] : planes == 2 ? hard4[k & 3] : planes == 8 && k == 1 ? 255 : k;
     }
     if (set)
@@ -150,6 +172,59 @@ static void show_runs(WORK *k, int x, int y, int w, int h)
     }
 }
 
+/* 16 and 32 bits: dot after dot. 0: there is no memory */
+static int show_dots(WORK *k, int x, int y, int w, int h)
+{
+    int words = (w + 15) / 16, j, ox, oy;
+    unsigned char *a = malloc((long)words * 2 * planes * ROWS);
+    MFDB from, screen;
+    if (!a)
+    {
+        return 0;
+    }
+    draw_origin(&ox, &oy);
+    memset(&screen, 0, sizeof screen);
+    memset(&from, 0, sizeof from);
+    from.fd_addr = a;
+    from.fd_w = words * 16;
+    from.fd_wdwidth = words;
+    from.fd_nplanes = planes;
+    for (j = y; j < y + h; j += ROWS)
+    {
+        int rows = y + h - j < ROWS ? y + h - j : ROWS, r, i;
+        short pts[8];
+        for (r = 0; r < rows; r++)
+        {
+            unsigned long *l = (unsigned long *)(a + (long)r * words * 2 * planes);
+            unsigned short *s = (unsigned short *)l;
+            for (i = x; i < x + w; i++)
+            {
+                int d = steps_at(k, i, j + r);
+                unsigned long v = d == NOT_YET ? planes == 16 ? 0xffff : 0xffffff : dots[d];
+                if (planes == 16)
+                {
+                    *s++ = (unsigned short)v;
+                }
+                else
+                {
+                    *l++ = v;
+                }
+            }
+        }
+        from.fd_h = rows;
+        pts[0] = pts[1] = 0;
+        pts[2] = w - 1;
+        pts[3] = rows - 1;
+        pts[4] = ox + x;
+        pts[5] = oy + j;
+        pts[6] = ox + x + w - 1;
+        pts[7] = oy + j + rows - 1;
+        vro_cpyfm(app_vdi, 3, pts, &from, &screen);
+    }
+    free(a);
+    return 1;
+}
+
 void show(WORK *k, int x, int y, int w, int h)
 {
     int words, x0, j, ox, oy;
@@ -171,9 +246,17 @@ void show(WORK *k, int x, int y, int w, int h)
     {
         return;
     }
+    if (planes > 8 || !planes)
+    {
+        if (!dots || !planes || !show_dots(k, x, y, w, h))
+        {
+            show_runs(k, x, y, w, h);
+        }
+        return;
+    }
     x0 = x & ~15;
     words = (x + w - x0 + 15) / 16;
-    a = planes ? malloc((long)words * planes * ROWS * 2) : NULL;
+    a = malloc((long)words * planes * ROWS * 2);
     b = a ? malloc((long)words * planes * ROWS * 2) : NULL;
     if (!b)
     {

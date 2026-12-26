@@ -23,7 +23,7 @@ The title tells how far it is, and in the end how long it took and with which nu
 
 *The best* takes the fastest that is exact enough for the place. If the title says *too deep*, neighbouring dots are the same number already.
 
-With 256 colours it has its own 232, and the button with the palette changes them at once. With 16 colours it changes 12 of them while its window is in front, and leaves the greys of the windows alone; if that
+With 256 colours it has its own 228, and the button with the palette changes them at once. With 16 colours it changes 12 of them while its window is in front, and leaves the greys of the windows alone; if that
 disturbs other programs, switch it off in the options. With 2 and 4 colours it makes stripes.
 
 ## Files
