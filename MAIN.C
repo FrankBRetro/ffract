@@ -3,11 +3,13 @@
 #include "FFRACT.H"
 #include <strex.h>
 
-WORK work;
+PICTURE work;
 enum { MOST_BACK = 20, SLICE = 20 };            /* a tenth of a second at a time */
 static VIEW back[MOST_BACK];
 static int nback, picking, stopped;
 static void *held;
+static WORK task;                               /* it is a thread that calculates, where there are any: see work.h */
+static int once_more;                           /* the thread is to stop, and to begin with another view */
 static double tall;                             /* how much higher than wide a dot is */
 
 /* ---- working ---- */
@@ -45,7 +47,18 @@ static void redraw_part(void)
 {
     GRECT r;
     short m[8];
-    if (work.px1 < work.px0 || !frm_main.win)
+    int x0, y0, x1, y1;
+    thr_lock(&part_lock);
+    x0 = work.px0;
+    y0 = work.py0;
+    x1 = work.px1;
+    y1 = work.py1;
+    if (frm_main.win)
+    {
+        work.px1 = work.px0 - 1;
+    }
+    thr_unlock(&part_lock);
+    if (x1 < x0 || !frm_main.win)
     {
         return;
     }
@@ -53,11 +66,10 @@ static void redraw_part(void)
     m[0] = WM_REDRAW;
     m[1] = m[2] = 0;
     m[3] = frm_main.win;
-    m[4] = r.x + work.px0;
-    m[5] = r.y + work.py0;
-    m[6] = work.px1 - work.px0 + 1;
-    m[7] = work.py1 - work.py0 + 1;
-    work.px1 = work.px0 - 1;
+    m[4] = r.x + x0;
+    m[5] = r.y + y0;
+    m[6] = x1 - x0 + 1;
+    m[7] = y1 - y0 + 1;
     _form_message(m);
 }
 
@@ -77,6 +89,53 @@ static void answer(int ok)
     }
 }
 
+static void ended(void)
+{
+    toolbar_enable(&main_bar, 8, 0);
+    title();
+    answer(1);
+}
+
+/* ---- with threads ---- */
+
+static void begin(void);
+
+static long calculate(WORK *w)
+{
+    while (work_on(&work, SLICE))
+    {
+        if (!work_report(w, 0))
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void progress(WORK *w)
+{
+    (void)w;
+    redraw_part();
+    title();
+}
+
+static void calculated(WORK *w)
+{
+    if (once_more)
+    {
+        once_more = 0;
+        begin();                                /* a script that waits, waits for this one */
+        return;
+    }
+    redraw_part();
+    if (w->value)
+    {
+        ended();
+    }
+}
+
+/* ---- and without: a slice now and then. Work that waits for work_start would pile up when the user goes on ---- */
+
 static void on_time(FORM *f, CONTROL *c)
 {
     static int n;
@@ -87,9 +146,7 @@ static void on_time(FORM *f, CONTROL *c)
     if (!more)
     {
         app_every(0, NULL);
-        toolbar_enable(&main_bar, 8, 0);
-        title();
-        answer(1);
+        ended();
     }
     else if (!(++n & 7))
     {
@@ -100,17 +157,16 @@ static void on_time(FORM *f, CONTROL *c)
 void when_done(void *h)
 {
     held = h;
-    if (work.done >= work.all)
+    if (!once_more && work.done >= work.all)
     {
         answer(1);
     }
 }
 
-void again(void)
+static void begin(void)
 {
     GRECT r;
     int ok;
-    answer(0);
     if (!frm_main.win)
     {
         return;
@@ -121,6 +177,12 @@ void again(void)
         return;
     }
     stopped = 0;
+    if (task.running)                           /* its memory is needed until it has stopped */
+    {
+        once_more = 1;
+        work_stop(&task);
+        return;
+    }
     colours_make();
     ok = work_begin(&work, &view, r.w, r.h, tall);
     checks();
@@ -128,10 +190,20 @@ void again(void)
     toolbar_enable(&main_bar, 3, nback > 0);
     title();
     ctl_redraw(&main_picture);
-    if (ok)
+    if (ok && thr_there() && !_debugged)
+    {
+        work_start(&task, calculate, progress, calculated, NULL);
+    }
+    else if (ok)
     {
         app_every(10, on_time);
     }
+}
+
+void again(void)
+{
+    answer(0);
+    begin();
 }
 
 void checks(void)
@@ -265,6 +337,8 @@ void on_main_key(FORM *f, CONTROL *c)
     {
         picking = 0;
         app_every(0, NULL);
+        once_more = 0;
+        work_stop(&task);
         stopped = work.done < work.all;
         answer(0);
         title();

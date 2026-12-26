@@ -94,7 +94,7 @@ long steps_for(const VIEW *v)
 static ITER iter;
 static POINT point;
 
-static int dot(WORK *k, int i, int j)
+static int dot(PICTURE *k, int i, int j)
 {
     unsigned short *d = &k->dot[(long)j * k->w + i];
     double x, y;
@@ -146,7 +146,7 @@ static long fixed(double v, int bits)
     return v > 7 || v < -7 ? 0x7fffffffL : (long)floor(v * (1L << bits) + 0.5);
 }
 
-int work_begin(WORK *k, const VIEW *v, int w, int h, double tall)
+int work_begin(PICTURE *k, const VIEW *v, int w, int h, double tall)
 {
     double step = v->w / w;
     int i, bits, want = engine;
@@ -213,7 +213,7 @@ int work_begin(WORK *k, const VIEW *v, int w, int h, double tall)
     return 1;
 }
 
-void work_end(WORK *k)
+void work_end(PICTURE *k)
 {
     free(k->dot);
     free(k->xs);
@@ -223,23 +223,29 @@ void work_end(WORK *k)
     memset(k, 0, sizeof *k);
 }
 
-static void touched(WORK *k, int x0, int y0, int x1, int y1)
+thr_mutex part_lock;
+
+static void touched(PICTURE *k, int x0, int y0, int x1, int y1)
 {
+    thr_lock(&part_lock);
     if (k->px1 < k->px0)
     {
         k->px0 = x0;
         k->py0 = y0;
         k->px1 = x1;
         k->py1 = y1;
-        return;
     }
-    k->px0 = x0 < k->px0 ? x0 : k->px0;
-    k->py0 = y0 < k->py0 ? y0 : k->py0;
-    k->px1 = x1 > k->px1 ? x1 : k->px1;
-    k->py1 = y1 > k->py1 ? y1 : k->py1;
+    else
+    {
+        k->px0 = x0 < k->px0 ? x0 : k->px0;
+        k->py0 = y0 < k->py0 ? y0 : k->py0;
+        k->px1 = x1 > k->px1 ? x1 : k->px1;
+        k->py1 = y1 > k->py1 ? y1 : k->py1;
+    }
+    thr_unlock(&part_lock);
 }
 
-static void push(WORK *k, int x0, int y0, int x1, int y1, int all)
+static void push(PICTURE *k, int x0, int y0, int x1, int y1, int all)
 {
     if (x0 <= x1 && y0 <= y1 && k->ntodo < 64)
     {
@@ -254,7 +260,7 @@ static void push(WORK *k, int x0, int y0, int x1, int y1, int all)
 }
 
 /* the edge of the box is known: fills it if all of it is the same, or cuts it into four */
-static void inside(WORK *k, int x0, int y0, int x1, int y1)
+static void inside(PICTURE *k, int x0, int y0, int x1, int y1)
 {
     unsigned short *a = &k->dot[(long)y0 * k->w], *b = &k->dot[(long)y1 * k->w], c = a[x0];
     int x, y, same = quick;
@@ -293,7 +299,7 @@ static void inside(WORK *k, int x0, int y0, int x1, int y1)
 }
 
 /* 0: all is done. First every eighth dot, which shows what is coming; then in boxes */
-static int one_more(WORK *k, long *spent)
+static int one_more(PICTURE *k, long *spent)
 {
     if (k->coarse)
     {
@@ -359,7 +365,7 @@ static int one_more(WORK *k, long *spent)
     return 1;
 }
 
-int work_on(WORK *k, long ticks)
+int work_on(PICTURE *k, long ticks)
 {
     long begin = ticks_now(), spent = 0, look = 0;
     int more = k->dot != NULL;

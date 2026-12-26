@@ -11,6 +11,8 @@
 #include <share.h>
 #include <theme.h>
 #include <toolbar.h>
+#include <work.h>
+#include <sprthrd.h>
 #include <tos.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -33,7 +35,7 @@ typedef struct VIEW
     double jx, jy;                              /* the number that a Julia set belongs to */
     long most;                                  /* steps; 0: as many as it seems to need */
 } VIEW;
-typedef struct WORK                             /* a picture, and how far it is */
+typedef struct PICTURE                             /* a picture, and how far it is */
 {
     unsigned short *dot;                        /* steps for each; NOT_YET */
     short w, h;
@@ -46,15 +48,16 @@ typedef struct WORK                             /* a picture, and how far it is 
     short ntodo, coarse, tile_x, tile_y;
     long at;
     short px0, py0, px1, py1;                   /* what has changed since somebody looked; px1 < px0: nothing */
-} WORK;
+} PICTURE;
 enum { NOT_YET = 0xffff };
 extern VIEW view;
+extern thr_mutex part_lock;                     /* for px0 to py1: one thread calculates, another one draws */
 extern short engine, quick;                     /* what the user wants; quick: a box whose edge is all the same is filled */
 extern const char *const kind_names[KINDS], *const engine_names[4];
 int  has_fpu(void);
-int  work_begin(WORK *k, const VIEW *v, int w, int h, double tall);           /* tall: how much higher than wide a dot is. 0: no memory */
-int  work_on(WORK *k, long ticks);              /* for so long. 0: it is finished */
-void work_end(WORK *k);
+int  work_begin(PICTURE *k, const VIEW *v, int w, int h, double tall);           /* tall: how much higher than wide a dot is. 0: no memory */
+int  work_on(PICTURE *k, long ticks);              /* for so long. 0: it is finished */
+void work_end(PICTURE *k);
 void view_all(VIEW *v, int kind);
 long steps_for(const VIEW *v);
 long ticks_now(void);
@@ -64,11 +67,11 @@ enum { PALETTES = 5 };
 extern short palette, spread, own_pens;
 void colours_make(void);                        /* after another choice, or steps */
 void colours_set(int on);                       /* our own ones, or the ones that were there before */
-void show(WORK *k, int x, int y, int w, int h); /* in a Draw routine */
-int  picture_write(const WORK *k, const char *path);
+void show(PICTURE *k, int x, int y, int w, int h); /* in a Draw routine */
+int  picture_write(const PICTURE *k, const char *path);
 
 /* ---- MAIN.C ---- */
-extern WORK work;
+extern PICTURE work;
 void again(void);                               /* from the beginning, after the view has changed */
 void whole(int kind);                           /* shows all of this kind */
 void remember(void);                            /* for Back, before it changes */

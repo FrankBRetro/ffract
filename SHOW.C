@@ -138,7 +138,7 @@ void colours_set(int on)
 /* ---- on the screen ---- */
 
 /* what is not known yet looks like the dot at the corner of its box */
-static int steps_at(const WORK *k, int x, int y)
+static int steps_at(const PICTURE *k, int x, int y)
 {
     unsigned short d = k->dot[(long)y * k->w + x];
     if (d == NOT_YET)
@@ -149,7 +149,7 @@ static int steps_at(const WORK *k, int x, int y)
 }
 
 /* line by line, for screens without a palette, and if there is no memory for more */
-static void show_runs(WORK *k, int x, int y, int w, int h)
+static void show_runs(PICTURE *k, int x, int y, int w, int h)
 {
     int i, j, from;
     draw_pattern(SOLID);
@@ -173,7 +173,7 @@ static void show_runs(WORK *k, int x, int y, int w, int h)
 }
 
 /* 16 and 32 bits: dot after dot. 0: there is no memory */
-static int show_dots(WORK *k, int x, int y, int w, int h)
+static int show_dots(PICTURE *k, int x, int y, int w, int h)
 {
     int words = (w + 15) / 16, j, ox, oy;
     unsigned char *a = malloc((long)words * 2 * planes * ROWS);
@@ -225,7 +225,7 @@ static int show_dots(WORK *k, int x, int y, int w, int h)
     return 1;
 }
 
-void show(WORK *k, int x, int y, int w, int h)
+void show(PICTURE *k, int x, int y, int w, int h)
 {
     int words, x0, j, ox, oy;
     unsigned short *a, *b;
@@ -344,7 +344,7 @@ static long squeeze(const unsigned char *in, int n, unsigned char *out)
     return o;
 }
 
-int picture_write(const WORK *k, const char *path)
+int picture_write(const PICTURE *k, const char *path)
 {
     short head[11 + 768];
     int wide = (k->w + 7) / 8, f, y, x, p, i, ok;

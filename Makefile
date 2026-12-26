@@ -33,6 +33,7 @@ FLAGS_FFRAC030 = -m68030
 
 test: all
 	$(PYTHON) -W ignore test/run.py "$(abspath $(SPASM))" FFRACT.PRG
+	EMU_THREADS=5 $(PYTHON) -W ignore test/run.py "$(abspath $(SPASM))" FFRACT.PRG
 	EMU_CPU=68030 $(PYTHON) -W ignore test/run.py "$(abspath $(SPASM))" FFRAC030.PRG
 
 
