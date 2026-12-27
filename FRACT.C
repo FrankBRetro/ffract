@@ -91,10 +91,16 @@ long steps_for(const VIEW *v)
 
 /* ---- one dot ---- */
 
-static ITER iter;
-static POINT point;
+typedef struct
+{
+    POINT point;
+    struct { short x0, y0, x1, y1, all, x, y; } todo[64];        /* x, y: how far it is */
+    short ntodo;
+    long done;                                  /* dots that are not in the picture's number yet */
+} HAND;                                         /* what one that works needs for itself */
+static HAND first;                              /* the only one, unless work_together is used */
 
-static int dot(PICTURE *k, int i, int j)
+static int dot(PICTURE *k, HAND *m, int i, int j)
 {
     unsigned short *d = &k->dot[(long)j * k->w + i];
     double x, y;
@@ -102,20 +108,20 @@ static int dot(PICTURE *k, int i, int j)
     {
         return 0;
     }
-    k->done++;
+    m->done++;
     x = k->xs[i];
     y = k->ys[j];
     if (k->engine == E_FPU)
     {
         if (k->v.kind == JULIA)
         {
-            point.fzr = x;
-            point.fzi = y;
+            m->point.fzr = x;
+            m->point.fzi = y;
         }
         else
         {
-            point.fcr = x;
-            point.fci = y;
+            m->point.fcr = x;
+            m->point.fci = y;
         }
     }
     else
@@ -128,16 +134,16 @@ static int dot(PICTURE *k, int i, int j)
         }
         if (k->v.kind == JULIA)
         {
-            point.zr = lx;
-            point.zi = ly;
+            m->point.zr = lx;
+            m->point.zi = ly;
         }
         else
         {
-            point.cr = lx;
-            point.ci = ly;
+            m->point.cr = lx;
+            m->point.ci = ly;
         }
     }
-    *d = (unsigned short)iter(&point);
+    *d = (unsigned short)k->iter(&m->point);
     return *d + 6;
 }
 
@@ -179,7 +185,7 @@ int work_begin(PICTURE *k, const VIEW *v, int w, int h, double tall)
     k->deep = step < (want == E_16 ? 0.0005 : want == E_32 ? 8e-9 : 1e-15);
     k->most = steps_for(v);
     bits = want == E_16 ? 12 : 28;
-    iter = iters[want == E_16 ? 0 : want == E_FPU ? 3 : k->fast ? 2 : 1][v->kind == SHIP ? 1 : v->kind == TRICORN ? 2 : 0];
+    k->iter = iters[want == E_16 ? 0 : want == E_FPU ? 3 : k->fast ? 2 : 1][v->kind == SHIP ? 1 : v->kind == TRICORN ? 2 : 0];
     for (i = 0; i < w; i++)
     {
         k->xs[i] = v->x + (i - w / 2) * step;
@@ -190,22 +196,23 @@ int work_begin(PICTURE *k, const VIEW *v, int w, int h, double tall)
         k->ys[i] = v->kind == SHIP ? -v->y + (i - h / 2) * step * tall : v->y - (i - h / 2) * step * tall;
         k->ly[i] = fixed(k->ys[i], bits);
     }
-    memset(&point, 0, sizeof point);
+    memset(&k->start, 0, sizeof k->start);
     if (v->kind == JULIA)
     {
-        point.fcr = v->jx;
-        point.fci = v->jy;
-        point.cr = fixed(v->jx, bits);
-        point.ci = fixed(v->jy, bits);
-        if (point.cr == 0x7fffffffL || point.ci == 0x7fffffffL)
+        k->start.fcr = v->jx;
+        k->start.fci = v->jy;
+        k->start.cr = fixed(v->jx, bits);
+        k->start.ci = fixed(v->jy, bits);
+        if (k->start.cr == 0x7fffffffL || k->start.ci == 0x7fffffffL)
         {
-            point.cr = point.ci = 7L << bits;
+            k->start.cr = k->start.ci = 7L << bits;
         }
     }
-    point.most = k->most;
+    k->start.most = k->most;
+    first.point = k->start;
+    first.ntodo = 0;
+    first.done = 0;
     k->coarse = 1;
-    k->at = 0;
-    k->ntodo = 0;
     k->tile_x = k->tile_y = 0;
     k->done = k->ticks = 0;
     k->px0 = k->py0 = 0;
@@ -245,22 +252,23 @@ static void touched(PICTURE *k, int x0, int y0, int x1, int y1)
     thr_unlock(&part_lock);
 }
 
-static void push(PICTURE *k, int x0, int y0, int x1, int y1, int all)
+static void push(HAND *m, int x0, int y0, int x1, int y1, int all)
 {
-    if (x0 <= x1 && y0 <= y1 && k->ntodo < 64)
+    if (x0 <= x1 && y0 <= y1 && m->ntodo < 64)
     {
-        int i = k->ntodo++;
-        k->todo[i].x0 = x0;
-        k->todo[i].y0 = y0;
-        k->todo[i].x1 = x1;
-        k->todo[i].y1 = y1;
-        k->todo[i].all = all;
-        k->todo[i].at = 0;
+        int i = m->ntodo++;
+        m->todo[i].x0 = x0;
+        m->todo[i].y0 = y0;
+        m->todo[i].x1 = x1;
+        m->todo[i].y1 = y1;
+        m->todo[i].all = all;
+        m->todo[i].x = x0;
+        m->todo[i].y = y0;
     }
 }
 
 /* the edge of the box is known: fills it if all of it is the same, or cuts it into four */
-static void inside(PICTURE *k, int x0, int y0, int x1, int y1)
+static void inside(PICTURE *k, HAND *m, int x0, int y0, int x1, int y1)
 {
     unsigned short *a = &k->dot[(long)y0 * k->w], *b = &k->dot[(long)y1 * k->w], c = a[x0];
     int x, y, same = quick;
@@ -279,44 +287,103 @@ static void inside(PICTURE *k, int x0, int y0, int x1, int y1)
             unsigned short *d = &k->dot[(long)y * k->w];
             for (x = x0 + 1; x < x1; x++)
             {
-                k->done += d[x] == NOT_YET;
+                m->done += d[x] == NOT_YET;
                 d[x] = c;
             }
         }
     }
     else if (x1 - x0 < 6 || y1 - y0 < 6)
     {
-        push(k, x0 + 1, y0 + 1, x1 - 1, y1 - 1, 1);
+        push(m, x0 + 1, y0 + 1, x1 - 1, y1 - 1, 1);
     }
     else
     {
         int mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-        push(k, mx, my, x1, y1, 0);
-        push(k, x0, my, mx, y1, 0);
-        push(k, mx, y0, x1, my, 0);
-        push(k, x0, y0, mx, my, 0);
+        push(m, mx, my, x1, y1, 0);
+        push(m, x0, my, mx, y1, 0);
+        push(m, mx, y0, x1, my, 0);
+        push(m, x0, y0, mx, my, 0);
     }
 }
 
+/* the next dots of the box that is to be done: as many as may be done without a look at the clock */
+static void one_box(PICTURE *k, HAND *m, long *spent)
+{
+    int t = m->ntodo - 1, x0 = m->todo[t].x0, y0 = m->todo[t].y0, x1 = m->todo[t].x1, y1 = m->todo[t].y1, x = m->todo[t].x, y = m->todo[t].y;
+    long used = 0;
+    if (m->todo[t].all)
+    {
+        for (; y <= y1 && used < 1000; y++, x = x0)
+        {
+            for (; x <= x1 && used < 1000; x++)
+            {
+                used += dot(k, m, x, y);
+            }
+            if (x <= x1)                        /* in the middle of a line */
+            {
+                break;
+            }
+        }
+        if (y > y1)
+        {
+            m->ntodo--;
+        }
+    }
+    else                                        /* its edge: above and below, then left and right. y counts in which half it is */
+    {
+        if (y == y0)
+        {
+            for (; x <= x1 && used < 1000; x++)
+            {
+                used += dot(k, m, x, y0);
+                used += dot(k, m, x, y1);
+            }
+            if (x > x1)
+            {
+                y++;
+            }
+        }
+        for (; y > y0 && y < y1 && used < 1000; y++)
+        {
+            used += dot(k, m, x0, y);
+            used += dot(k, m, x1, y);
+        }
+        if (y >= y1 && x > x1)
+        {
+            m->ntodo--;
+            inside(k, m, x0, y0, x1, y1);
+            *spent += used;
+            return;
+        }
+    }
+    m->todo[t].x = x;
+    m->todo[t].y = y;
+    *spent += used;
+}
+
 /* 0: all is done. First every eighth dot, which shows what is coming; then in boxes */
-static int one_more(PICTURE *k, long *spent)
+static int one_more(PICTURE *k, HAND *m, long *spent)
 {
     if (k->coarse)
     {
-        long cols = (k->w + COARSE - 1) / COARSE;
-        int i = (int)(k->at % cols) * COARSE, j = (int)(k->at / cols) * COARSE;
+        int i = k->tile_x, j = k->tile_y;       /* those of the tiles are not needed yet */
         if (j >= k->h)
         {
             k->coarse = 0;
-            k->at = 0;
+            k->tile_x = k->tile_y = 0;
             return 1;
         }
-        *spent += dot(k, i, j);
+        *spent += dot(k, m, i, j);
         touched(k, i, j, i + COARSE - 1 < k->w ? i + COARSE - 1 : k->w - 1, j + COARSE - 1 < k->h ? j + COARSE - 1 : k->h - 1);
-        k->at++;
+        k->tile_x += COARSE;
+        if (k->tile_x >= k->w)
+        {
+            k->tile_x = 0;
+            k->tile_y += COARSE;
+        }
         return 1;
     }
-    if (!k->ntodo)
+    if (!m->ntodo)
     {
         int x1, y1;
         if (k->tile_y >= k->h)
@@ -325,41 +392,18 @@ static int one_more(PICTURE *k, long *spent)
         }
         x1 = k->tile_x + TILE - 1 < k->w ? k->tile_x + TILE - 1 : k->w - 1;
         y1 = k->tile_y + TILE - 1 < k->h ? k->tile_y + TILE - 1 : k->h - 1;
-        push(k, k->tile_x, k->tile_y, x1, y1, 0);
+        push(m, k->tile_x, k->tile_y, x1, y1, 0);
         return 1;
     }
+    one_box(k, m, spent);
+    if (!m->ntodo)                              /* a tile is ready */
     {
-        int t = k->ntodo - 1, x0 = k->todo[t].x0, y0 = k->todo[t].y0, x1 = k->todo[t].x1, y1 = k->todo[t].y1, w = x1 - x0 + 1, h = y1 - y0 + 1;
-        long at = k->todo[t].at++;
-        if (k->todo[t].all)
+        touched(k, k->tile_x, k->tile_y, k->tile_x + TILE - 1 < k->w ? k->tile_x + TILE - 1 : k->w - 1, k->tile_y + TILE - 1 < k->h ? k->tile_y + TILE - 1 : k->h - 1);
+        k->tile_x += TILE;
+        if (k->tile_x >= k->w)
         {
-            if (at < (long)w * h)
-            {
-                *spent += dot(k, x0 + (int)(at % w), y0 + (int)(at / w));
-                return 1;
-            }
-            k->ntodo--;
-        }
-        else
-        {
-            if (at < 2L * (w + h))
-            {
-                int n = (int)at;
-                *spent += n < w ? dot(k, x0 + n, y0) : n < 2 * w ? dot(k, x0 + n - w, y1) : n < 2 * w + h ? dot(k, x0, y0 + n - 2 * w) : dot(k, x1, y0 + n - 2 * w - h);
-                return 1;
-            }
-            k->ntodo--;
-            inside(k, x0, y0, x1, y1);
-        }
-        if (!k->ntodo)                          /* a tile is ready */
-        {
-            touched(k, k->tile_x, k->tile_y, k->tile_x + TILE - 1 < k->w ? k->tile_x + TILE - 1 : k->w - 1, k->tile_y + TILE - 1 < k->h ? k->tile_y + TILE - 1 : k->h - 1);
-            k->tile_x += TILE;
-            if (k->tile_x >= k->w)
-            {
-                k->tile_x = 0;
-                k->tile_y += TILE;
-            }
+            k->tile_x = 0;
+            k->tile_y += TILE;
         }
     }
     return 1;
@@ -371,7 +415,7 @@ int work_on(PICTURE *k, long ticks)
     int more = k->dot != NULL;
     while (more)
     {
-        more = one_more(k, &spent);
+        more = one_more(k, &first, &spent);
         if (spent - look > 1000)                /* the clock is not asked for every dot; and if it stands still, that is enough for once too */
         {
             look = spent;
@@ -381,6 +425,78 @@ int work_on(PICTURE *k, long ticks)
             }
         }
     }
+    k->done += first.done;
+    first.done = 0;
     k->ticks += ticks_now() - begin;
     return more;
+}
+
+/* ---- on several processors: each piece has its own HAND, and no two write the same dot ---- */
+
+static struct { int (*go_on)(void); } together;
+
+static void add(PICTURE *k, const HAND *m)
+{
+    thr_lock(&part_lock);
+    k->done += m->done;
+    thr_unlock(&part_lock);
+}
+
+static void coarse_row(int n, void *p)
+{
+    PICTURE *k = p;
+    HAND m;
+    int i, j = n * COARSE;
+    if (!together.go_on())
+    {
+        return;
+    }
+    m.point = k->start;
+    m.done = 0;
+    for (i = 0; i < k->w; i += COARSE)
+    {
+        dot(k, &m, i, j);
+    }
+    add(k, &m);
+    touched(k, 0, j, k->w - 1, j + COARSE - 1 < k->h ? j + COARSE - 1 : k->h - 1);
+}
+
+static void tile(int n, void *p)
+{
+    PICTURE *k = p;
+    HAND m;
+    int cols = (k->w + TILE - 1) / TILE, x0 = n % cols * TILE, y0 = n / cols * TILE;
+    int x1 = x0 + TILE - 1 < k->w ? x0 + TILE - 1 : k->w - 1, y1 = y0 + TILE - 1 < k->h ? y0 + TILE - 1 : k->h - 1;
+    long spent = 0;
+    if (!together.go_on())
+    {
+        return;
+    }
+    m.point = k->start;
+    m.ntodo = 0;
+    m.done = 0;
+    push(&m, x0, y0, x1, y1, 0);
+    while (m.ntodo)
+    {
+        one_box(k, &m, &spent);
+        if (spent > 200000)                     /* a deep one: the user may not want to wait for it */
+        {
+            spent = 0;
+            if (!together.go_on())
+            {
+                break;
+            }
+        }
+    }
+    add(k, &m);
+    touched(k, x0, y0, x1, y1);
+}
+
+void work_together(PICTURE *k, int (*go_on)(void))
+{
+    long begin = ticks_now();
+    together.go_on = go_on;
+    work_all((k->h + COARSE - 1) / COARSE, coarse_row, k);
+    work_all(((k->w + TILE - 1) / TILE) * ((k->h + TILE - 1) / TILE), tile, k);
+    k->ticks += ticks_now() - begin;
 }

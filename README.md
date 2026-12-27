@@ -13,6 +13,8 @@ back up to 20 places. *Kind > Julia of a point* waits for a click in the Mandelb
 The picture comes in the background: first every eighth dot, then box by box, and a box whose edge is all the same is filled at once. Other programs, and FFract's own menus, can be used meanwhile.
 The title tells how far it is, and in the end how long it took and with which numbers.
 
+In SpriNTtoMac with several processors they share the boxes among them: four are more than four times as fast as one. On an ST it works as before, one dot after another, a little faster than it did.
+
 *Options...* (^E) has the place in numbers, how many steps are tried before a point counts as black (0: more the closer one gets), and which numbers are used:
 
 | | good for a width of about | |

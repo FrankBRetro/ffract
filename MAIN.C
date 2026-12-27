@@ -100,8 +100,18 @@ static void ended(void)
 
 static void begin(void);
 
+static int go_on(void)                          /* asked by all that calculate */
+{
+    return work_report(&task, 0);
+}
+
 static long calculate(WORK *w)
 {
+    if (work_processors() > 1)
+    {
+        work_together(&work, go_on);
+        return !w->stop;
+    }
     while (work_on(&work, SLICE))
     {
         if (!work_report(w, 0))
@@ -192,6 +202,7 @@ static void begin(void)
     ctl_redraw(&main_picture);
     if (ok && thr_there() && !_debugged)
     {
+        work_parallel = work_processors() > 1;
         work_start(&task, calculate, progress, calculated, NULL);
     }
     else if (ok)

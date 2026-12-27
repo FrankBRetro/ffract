@@ -35,6 +35,7 @@ test: all
 	$(PYTHON) -W ignore test/run.py "$(abspath $(SPASM))" FFRACT.PRG
 	EMU_THREADS=5 $(PYTHON) -W ignore test/run.py "$(abspath $(SPASM))" FFRACT.PRG
 	EMU_CPU=68030 $(PYTHON) -W ignore test/run.py "$(abspath $(SPASM))" FFRAC030.PRG
+	EMU_CPU=68030 EMU_THREADS=50 EMU_CPUS=4 $(PYTHON) -W ignore test/run.py "$(abspath $(SPASM))" FFRAC030.PRG
 
 
 # for SpriNTtoMac: a 68030, everything with the keyboard, and the looks of other systems (Theme...). It has the same name as the other one

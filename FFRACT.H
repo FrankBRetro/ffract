@@ -44,9 +44,9 @@ typedef struct PICTURE                             /* a picture, and how far it 
     VIEW v;
     double *xs, *ys;
     long *lx, *ly;
-    struct { short x0, y0, x1, y1, all; long at; } todo[64];
-    short ntodo, coarse, tile_x, tile_y;
-    long at;
+    int (*iter)(const POINT *);                 /* the engine's own routine */
+    POINT start;                                /* what is the same for all dots */
+    short coarse, tile_x, tile_y;
     short px0, py0, px1, py1;                   /* what has changed since somebody looked; px1 < px0: nothing */
 } PICTURE;
 enum { NOT_YET = 0xffff };
@@ -56,6 +56,7 @@ extern short engine, quick;                     /* what the user wants; quick: a
 extern const char *const kind_names[KINDS], *const engine_names[4];
 int  has_fpu(void);
 int  work_begin(PICTURE *k, const VIEW *v, int w, int h, double tall);           /* tall: how much higher than wide a dot is. 0: no memory */
+void work_together(PICTURE *k, int (*go_on)(void));     /* all of it on several processors at once. go_on returns 0 when it is to stop */
 int  work_on(PICTURE *k, long ticks);              /* for so long. 0: it is finished */
 void work_end(PICTURE *k);
 void view_all(VIEW *v, int kind);
