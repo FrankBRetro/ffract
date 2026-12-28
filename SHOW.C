@@ -10,6 +10,10 @@ static long nlook;
 static short old[256][3];
 static int set, planes;                         /* 1 to 8: planes; 16, 32: a word or a long for each dot; 0: something else, or no memory for more */
 static unsigned long *dots;                     /* 16 and 32: what stands for a number of steps */
+/* 1 to 8 planes: the picture as the screen has it. Windows are moved and uncovered all the time, and then it only has to be copied: to make it
+ * out of the steps takes an ST a second or two. What has changed since is made again, before it is copied the next time */
+static unsigned short *ready;
+static short ready_w, ready_h, ready_planes, bx0, by0, bx1, by1;        /* bx1 < bx0: nothing has changed */
 
 /* from colour to colour, 0 to 1000 */
 static const short ramps[PALETTES][9][3] =
@@ -44,6 +48,22 @@ static int pens(void)
         return SHADES;
     }
     return app_colours >= 16 ? 12 : app_colours == 4 ? 2 : 1;
+}
+
+void show_changed(int x0, int y0, int x1, int y1)
+{
+    if (bx1 < bx0)
+    {
+        bx0 = x0;
+        by0 = y0;
+        bx1 = x1;
+        by1 = y1;
+        return;
+    }
+    bx0 = x0 < bx0 ? x0 : bx0;
+    by0 = y0 < by0 ? y0 : by0;
+    bx1 = x1 > bx1 ? x1 : bx1;
+    by1 = y1 > by1 ? y1 : by1;
 }
 
 void colours_make(void)
@@ -95,6 +115,7 @@ void colours_make(void)
         }
         look[i] = planes == 4 ? hard16[k & 15] : planes == 2 ? hard4[k & 3] : planes == 8 && k == 1 ? 255 : k;
     }
+    show_changed(0, 0, 32767, 32767);
     if (set)
     {
         set = 0;
@@ -106,7 +127,7 @@ void colours_set(int on)
 {
     int n = pens(), i;
     short rgb[3];
-    if (app_colours < 16 || (app_colours < 256 && !own_pens && !set) || on == set)
+    if (app_colours < 4 || (app_colours < 256 && !own_pens && !set) || on == set)
     {
         return;
     }
@@ -124,7 +145,7 @@ void colours_set(int on)
                 }
                 kept = 1;
             }
-            shade(i, n, rgb);
+            shade(n == 2 ? 2 * i + 1 : i, n == 2 ? 5 : n, rgb);         /* 4 colours: white and black stay, and two that go well together */
             vs_color(app_vdi, pen_at(i), rgb);
         }
         else
@@ -225,11 +246,121 @@ static int show_dots(PICTURE *k, int x, int y, int w, int h)
     return 1;
 }
 
+/* 1 to 8 planes: makes this part, and puts it into the screen or the picture that is kept, its corner at ox, oy. 0: there is no memory */
+static int make(PICTURE *k, int x, int y, int w, int h, MFDB *where, int ox, int oy)
+{
+    int x0 = x & ~15, words = (x + w - x0 + 15) / 16, j;
+    unsigned short *a = malloc((long)words * planes * ROWS * 2), *b = a ? malloc((long)words * planes * ROWS * 2) : NULL;
+    MFDB from, to;
+    if (!b)
+    {
+        free(a);
+        return 0;
+    }
+    memset(&from, 0, sizeof from);
+    from.fd_addr = a;
+    from.fd_w = words * 16;
+    from.fd_wdwidth = words;
+    from.fd_stand = 1;
+    from.fd_nplanes = planes;
+    to = from;
+    to.fd_addr = b;
+    to.fd_stand = 0;
+    for (j = y; j < y + h; j += ROWS)
+    {
+        int rows = y + h - j < ROWS ? y + h - j : ROWS, r, i, p;
+        long plane = (long)words * rows;
+        short pts[8];
+        memset(a, 0, plane * planes * 2);
+        for (r = 0; r < rows; r++)
+        {
+            const unsigned short *dot = k->dot + (long)(j + r) * k->w, *corner = k->dot + (long)((j + r) & ~7) * k->w;
+            unsigned short *q = a + (long)r * words, bit = 0x8000 >> (x & 15);
+            for (i = x; i < x + w; i++)
+            {
+                unsigned short d = dot[i];
+                int c;
+                d = d == NOT_YET ? corner[i & ~7] : d;          /* as steps_at() */
+                c = d == NOT_YET ? 0 : look[d];
+                for (p = 0; c; p++, c >>= 1)
+                {
+                    if (c & 1)
+                    {
+                        q[p * plane] |= bit;
+                    }
+                }
+                bit >>= 1;
+                if (!bit)
+                {
+                    bit = 0x8000;
+                    q++;
+                }
+            }
+        }
+        from.fd_h = to.fd_h = rows;
+        vr_trnfm(app_vdi, &from, &to);
+        pts[0] = x - x0;
+        pts[1] = 0;
+        pts[2] = x - x0 + w - 1;
+        pts[3] = rows - 1;
+        pts[4] = ox + x;
+        pts[5] = oy + j;
+        pts[6] = ox + x + w - 1;
+        pts[7] = oy + j + rows - 1;
+        vro_cpyfm(app_vdi, 3, pts, &to, where);
+    }
+    free(a);
+    free(b);
+    return 1;
+}
+
+/* the picture that is kept, up to date. 0: there is no memory for it */
+static int keep(PICTURE *k, MFDB *m, const GRECT *clip)
+{
+    int words = (k->w + 15) / 16;
+    if (!ready || ready_w != k->w || ready_h != k->h || ready_planes != planes)
+    {
+        free(ready);
+        ready = malloc((long)words * 2 * planes * k->h);
+        ready_w = k->w;
+        ready_h = k->h;
+        ready_planes = planes;
+        show_changed(0, 0, 32767, 32767);
+    }
+    if (!ready)
+    {
+        return 0;
+    }
+    memset(m, 0, sizeof *m);
+    m->fd_addr = ready;
+    m->fd_w = words * 16;
+    m->fd_h = k->h;
+    m->fd_wdwidth = words;
+    m->fd_nplanes = planes;
+    if (bx1 >= bx0)
+    {
+        int x1 = bx1 < k->w ? bx1 + 1 : k->w, y1 = by1 < k->h ? by1 + 1 : k->h, ok = 1;
+        if (bx0 < x1 && by0 < y1)
+        {
+            vs_clip(app_vdi, 0, NULL);          /* that is for the window */
+            ok = make(k, bx0, by0, x1 - bx0, y1 - by0, m, 0, 0);
+            vs_clip(app_vdi, 1, clip);
+        }
+        if (!ok)
+        {
+            return 0;
+        }
+        bx0 = 0;
+        bx1 = -1;
+    }
+    return 1;
+}
+
 void show(PICTURE *k, int x, int y, int w, int h)
 {
-    int words, x0, j, ox, oy;
-    unsigned short *a, *b;
-    MFDB from, to, screen;
+    int ox, oy;
+    MFDB kept, screen;
+    GRECT clip;
     if (x < 0)
     {
         w += x;
@@ -254,64 +385,29 @@ void show(PICTURE *k, int x, int y, int w, int h)
         }
         return;
     }
-    x0 = x & ~15;
-    words = (x + w - x0 + 15) / 16;
-    a = malloc((long)words * planes * ROWS * 2);
-    b = a ? malloc((long)words * planes * ROWS * 2) : NULL;
-    if (!b)
-    {
-        free(a);
-        show_runs(k, x, y, w, h);
-        return;
-    }
     draw_origin(&ox, &oy);
+    clip.x = ox + x;
+    clip.y = oy + y;
+    clip.w = w;
+    clip.h = h;
     memset(&screen, 0, sizeof screen);
-    memset(&from, 0, sizeof from);
-    from.fd_addr = a;
-    from.fd_w = words * 16;
-    from.fd_wdwidth = words;
-    from.fd_stand = 1;
-    from.fd_nplanes = planes;
-    to = from;
-    to.fd_addr = b;
-    to.fd_stand = 0;
-    for (j = y; j < y + h; j += ROWS)
+    if (keep(k, &kept, &clip))
     {
-        int rows = y + h - j < ROWS ? y + h - j : ROWS, r, i, p;
-        long plane = (long)words * rows;
         short pts[8];
-        memset(a, 0, plane * planes * 2);
-        for (r = 0; r < rows; r++)
-        {
-            unsigned short *line = a + (long)r * words;
-            for (i = x; i < x + w; i++)
-            {
-                int d = steps_at(k, i, j + r);
-                int c = d == NOT_YET ? 0 : look[d];
-                unsigned short *q = line + ((i - x0) >> 4), bit = 0x8000 >> (i & 15);
-                for (p = 0; c; p++, c >>= 1)
-                {
-                    if (c & 1)
-                    {
-                        q[p * plane] |= bit;
-                    }
-                }
-            }
-        }
-        from.fd_h = to.fd_h = rows;
-        vr_trnfm(app_vdi, &from, &to);
-        pts[0] = x - x0;
-        pts[1] = 0;
-        pts[2] = x - x0 + w - 1;
-        pts[3] = rows - 1;
+        pts[0] = x;
+        pts[1] = y;
+        pts[2] = x + w - 1;
+        pts[3] = y + h - 1;
         pts[4] = ox + x;
-        pts[5] = oy + j;
+        pts[5] = oy + y;
         pts[6] = ox + x + w - 1;
-        pts[7] = oy + j + rows - 1;
-        vro_cpyfm(app_vdi, 3, pts, &to, &screen);
+        pts[7] = oy + y + h - 1;
+        vro_cpyfm(app_vdi, 3, pts, &kept, &screen);
     }
-    free(a);
-    free(b);
+    else if (!make(k, x, y, w, h, &screen, ox, oy))
+    {
+        show_runs(k, x, y, w, h);
+    }
 }
 
 /* ---- in a file: XIMG with 256 colours, whatever the screen has ---- */

@@ -68,6 +68,7 @@ enum { PALETTES = 5 };
 extern short palette, spread, own_pens;
 void colours_make(void);                        /* after another choice, or steps */
 void colours_set(int on);                       /* our own ones, or the ones that were there before */
+void show_changed(int x0, int y0, int x1, int y1); /* these dots are others now: the next show makes them again */
 void show(PICTURE *k, int x, int y, int w, int h); /* in a Draw routine */
 int  picture_write(const PICTURE *k, const char *path);
 

@@ -62,6 +62,7 @@ static void redraw_part(void)
     {
         return;
     }
+    show_changed(x0, y0, x1, y1);
     ctl_rect(&main_picture, &r);
     m[0] = WM_REDRAW;
     m[1] = m[2] = 0;
