@@ -467,6 +467,13 @@ int picture_write(const PICTURE *k, const char *path)
             shade(i - 2 < SHADES ? i - 2 : 0, SHADES, rgb);
         }
     }
+    for (i = 0; i < 11 + 768; i++)              /* Motorola's order, also on a PC */
+    {
+        unsigned char *b = (unsigned char *)&head[i];
+        int v = head[i] & 0xffff;
+        b[0] = (unsigned char)(v >> 8);
+        b[1] = (unsigned char)v;
+    }
     f = (int)Fcreate(path, 0);
     ok = f >= 0 && Fwrite(f, sizeof head, head) == sizeof head;
     for (y = 0; y < k->h && ok; y++)
