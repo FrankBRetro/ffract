@@ -1,0 +1,62 @@
+/* FFract: how many steps a point takes. Copyright (c) 2026-2027 Francis C Bullen. SPDX-License-Identifier: MIT (see LICENSE)
+ * ITER.S for a PC: SpIDE takes this file there. 16 bits: 4 before the point, 12 behind it; 32 bits: 4 and 28.
+ * Kind 0 is z*z + c, 1 the same without signs (the burning ship), 2 with the sign of i turned round (the tricorn) */
+#include "FFRACT.H"
+static int iter16(const POINT *p, int kind)
+{
+    short zr = p->zr, zi = p->zi, cr = p->cr, ci = p->ci, n, most = p->most;
+    for (n = 0; n < most; n++)
+    {
+        long a = (long)zr * zr, b = (long)zi * zi, m;
+        if (a + b >= 4L << 24 || a + b < 0)
+        {
+            break;
+        }
+        m = (long)zr * zi;
+        m = kind == 1 ? m < 0 ? -m : m : kind == 2 ? -m : m;
+        zi = (short)(m >> 11) + ci;
+        zr = (short)((a - b) >> 12) + cr;
+    }
+    return n;
+}
+static int iter32(const POINT *p, int kind)
+{
+    long zr = p->zr, zi = p->zi, cr = p->cr, ci = p->ci;
+    int n, most = p->most;
+    for (n = 0; n < most; n++)
+    {
+        long long a = (long long)zr * zr, b = (long long)zi * zi, m;
+        if ((unsigned long)((a + b) >> 32) >= 4UL << 24)
+        {
+            break;
+        }
+        m = (long long)zr * zi;
+        m = kind == 1 ? m < 0 ? -m : m : kind == 2 ? -m : m;
+        zi = (long)(m >> 27) + ci;
+        zr = (long)((a - b) >> 28) + cr;
+    }
+    return n;
+}
+static int iterfp(const POINT *p, int kind)
+{
+    double zr = p->fzr, zi = p->fzi;
+    int n, most = p->most;
+    for (n = 0; n < most; n++)
+    {
+        double a = zr * zr, b = zi * zi, m;
+        if (a + b >= 4)
+        {
+            break;
+        }
+        m = 2 * zr * zi;
+        m = kind == 1 ? m < 0 ? -m : m : kind == 2 ? -m : m;
+        zi = m + p->fci;
+        zr = a - b + p->fcr;
+    }
+    return n;
+}
+#define KIND(k) int iter16_##k(const POINT *p) { return iter16(p, k); } int iter32_##k(const POINT *p) { return iter32(p, k); } \
+    int iter20_##k(const POINT *p) { return iter32(p, k); } int iterfp_##k(const POINT *p) { return iterfp(p, k); }
+KIND(0)
+KIND(1)
+KIND(2)

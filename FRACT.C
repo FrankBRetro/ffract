@@ -23,7 +23,7 @@ static long cookie_, value_;
 
 static long look_cookie(void)
 {
-    const long *p = *(const long **)0x5a0;
+    const long *p = COOKIE_JAR;
     value_ = 0;
     for (; p && *p; p += 2)
     {
@@ -57,7 +57,7 @@ static long hz;
 
 static long look_hz(void)
 {
-    hz = *(const long *)0x4ba;
+    hz = TICKS200;
     return 0;
 }
 
