@@ -216,7 +216,7 @@ static int show_dots(PICTURE *k, int x, int y, int w, int h)
         short pts[8];
         for (r = 0; r < rows; r++)
         {
-            unsigned long *l = (unsigned long *)(a + (long)r * words * 2 * planes);
+            NUM32 *l = (NUM32 *)(a + (long)r * words * 2 * planes);
             unsigned short *s = (unsigned short *)l;
             for (i = x; i < x + w; i++)
             {
@@ -224,11 +224,11 @@ static int show_dots(PICTURE *k, int x, int y, int w, int h)
                 unsigned long v = d == NOT_YET ? planes == 16 ? 0xffff : 0xffffff : dots[d];
                 if (planes == 16)
                 {
-                    *s++ = (unsigned short)v;
+                    *s++ = BIG16(v);
                 }
                 else
                 {
-                    *l++ = v;
+                    *l++ = BIG32(v);
                 }
             }
         }

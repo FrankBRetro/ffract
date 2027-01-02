@@ -35,7 +35,7 @@ typedef struct VIEW
     double jx, jy;                              /* the number that a Julia set belongs to */
     long most;                                  /* steps; 0: as many as it seems to need */
 } VIEW;
-typedef struct PICTURE                             /* a picture, and how far it is */
+typedef struct FPICTURE                            /* a picture, and how far it is */
 {
     unsigned short *dot;                        /* steps for each; NOT_YET */
     short w, h;
@@ -48,7 +48,8 @@ typedef struct PICTURE                             /* a picture, and how far it 
     POINT start;                                /* what is the same for all dots */
     short coarse, tile_x, tile_y;
     short px0, py0, px1, py1;                   /* what has changed since somebody looked; px1 < px0: nothing */
-} PICTURE;
+} FPICTURE;
+#define PICTURE FPICTURE                        /* the library has another one */
 enum { NOT_YET = 0xffff };
 extern VIEW view;
 extern thr_mutex part_lock;                     /* for px0 to py1: one thread calculates, another one draws */
